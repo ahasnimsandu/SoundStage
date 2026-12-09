@@ -1,0 +1,93 @@
+# SoundStage
+
+A spatial audio player for Android, plus a plain screen that tells you what your
+phone can actually do with spatial sound.
+
+It is built to be honest about one hard limit: **Android does not let one app
+process another app's audio.** Spotify and Apple Music play through their own
+path. No app without root can put them through a renderer. SoundStage renders
+the files you open in it, and the phone screen shows when the phone's own
+spatializer is available, so you can tell the two apart.
+
+## What it does
+
+- **This phone** — reads the current audio output (speaker, wired, USB,
+  Bluetooth), the mix sample rate and buffer, and — on Android 12L and newer —
+  the system `Spatializer`: immersive level, availability on this output, whether
+  it is on, and whether a head tracker exists. Read-only, and the screen says
+  what each result means.
+- **Player** — opens any audio file the system picker can hand over, decodes it
+  with `MediaCodec` and plays it through the app's own renderer. Decoding runs
+  off the main thread. Pause stops both the feed and the output track.
+- **Renderer** — a structural binaural model, not a measured HRTF:
+  - the two channels become virtual sources at ± *stage width* (0° to 90°);
+  - equal-power level pan for each ear;
+  - a delay of up to 0.65 ms for the far ear;
+  - a one-pole head shadow on the far ear;
+  - two early reflections (5.5 ms and 13.5 ms) into the opposite ear, scaled by
+    the room control.
+- **Head tracking** — the phone's rotation vector rotates the stage. Turn the
+  phone and the stage stays where it was.
+- **Bypass** — copies the decoder output to the output track untouched. That is
+  the original samples, so the unprocessed sound is always one switch away.
+
+No network access. No permissions at all: files come in through the system
+picker, and the gyroscope needs none.
+
+## Build
+
+No Gradle. `aapt2` → `javac` → `d8` → `zip` → `apksig`:
+
+```bash
+bash tools/build.sh
+```
+
+Needs JDK 17 and an Android SDK with platform 33 and build-tools 34. Override the
+paths with `ANDROID_HOME`, `ANDROID_JAR`, `AAPT2`, `D8` or `APKSIG_JAR`.
+`tools/apksig.jar` ships with the project, and a keystore is generated on the
+first build if it is missing.
+
+Output: `SoundStage.apk`. `version.txt` drives the version name and code.
+
+## Install
+
+```bash
+adb install -r SoundStage.apk
+```
+
+Or sideload the APK from the releases page. Android 8.0 or newer.
+
+## What it cannot do
+
+- **Process Spotify, Apple Music or any other app.** Their audio never reaches
+  this process. Android deprecates attaching effects to the system mix, and the
+  public `Spatializer` API only reports capability — it does not accept audio
+  from apps.
+- **Decode Apple Music's Dolby Atmos.** Apple Music decodes Atmos inside its own
+  app, and only on phones its maker lists as Atmos-capable. On other phones that
+  setting does nothing, and there is no stream to hand over.
+- **Change the sound without changing the sound.** Spatial rendering moves level,
+  time and phase; that is the effect. The bypass switch is the only setting that
+  leaves the samples identical.
+- **Use the phone's own spatializer.** Only an OEM implementation can feed the
+  system `Spatializer`, and only for audio that goes through the system mixer.
+
+## Source map
+
+```
+app/src/main/java/com/soundstage/app/
+  MainActivity.java  screen, file picker, transport, render controls, head tracking
+  PcmPlayer.java     MediaExtractor + MediaCodec decode, AudioTrack output
+  Binaural.java      level, delay, head shadow, early reflections, bypass
+  Capabilities.java  output route, mix format, Spatializer readout (reflection)
+```
+
+## Limits
+
+- The head model is structural, so it gives a believable stage, not a measured
+  one. It is not a Dolby or Apple renderer and does not claim to be.
+- Early reflections are two taps, not a room simulation: enough for placement,
+  not for a hall.
+- Bluetooth adds its own latency; head tracking follows the phone, not your ears,
+  so a phone on a table tracks nothing.
+- There is no gapless playback and no seek bar yet.
