@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#0B0D10"
@@ -10,11 +11,12 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingLeft="20dp"
-        android:paddingTop="24dp"
+        android:paddingTop="22dp"
         android:paddingRight="20dp"
-        android:paddingBottom="28dp">
+        android:paddingBottom="30dp">
 
         <TextView
+            android:id="@+id/tv_kicker"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:letterSpacing="0.24"
@@ -24,6 +26,7 @@
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/tv_title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
@@ -38,90 +41,81 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:lineSpacingExtra="2dp"
-            android:text="Android does not let one app process another app's sound. This player renders the files you open here. Spotify and Apple Music keep their own audio path, so no app can put them through this room."
+            android:text="Android does not let one app process another app's sound. This player renders the files you open here, and keeps playing with the screen off."
             android:textColor="#9AA0AE"
             android:textSize="12sp" />
 
-        <!-- device -->
+        <!-- stage -->
 
         <LinearLayout
+            android:id="@+id/card_stage"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
+            android:layout_marginTop="16dp"
             android:background="@drawable/card_bg"
             android:orientation="vertical"
             android:padding="14dp">
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:letterSpacing="0.14"
-                android:text="THIS PHONE"
-                android:textColor="#7BE3B6"
-                android:textSize="10sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="Output"
-                android:textColor="#8A9AA0AE"
-                android:textSize="11sp" />
-
-            <TextView
-                android:id="@+id/tv_route"
+            <com.soundstage.app.StageView
+                android:id="@+id/stage"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="&#8212;"
-                android:textColor="#F2F3F7"
-                android:textSize="13sp" />
+                android:layout_height="190dp" />
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="9dp"
-                android:text="Mix sample rate and buffer"
-                android:textColor="#8A9AA0AE"
-                android:textSize="11sp" />
-
-            <TextView
-                android:id="@+id/tv_buffer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="&#8212;"
-                android:textColor="#F2F3F7"
-                android:textSize="13sp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="9dp"
-                android:text="System spatial audio (Android 12L and up)"
-                android:textColor="#8A9AA0AE"
-                android:textSize="11sp" />
-
-            <TextView
-                android:id="@+id/tv_spatial"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="&#8212;"
-                android:textColor="#F2F3F7"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/tv_head"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="&#8212;"
-                android:textColor="#9AA0AE"
-                android:textSize="12sp" />
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/btn_narrow"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginRight="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/chip_bg"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="Narrow"
+                    android:textColor="#F2F3F7"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/btn_natural"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginLeft="2dp"
+                    android:layout_marginRight="2dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/chip_bg"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="Natural"
+                    android:textColor="#F2F3F7"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/btn_wide"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginLeft="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/chip_bg"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="Wide"
+                    android:textColor="#F2F3F7"
+                    android:textSize="12sp" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- player -->
 
         <LinearLayout
+            android:id="@+id/card_player"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
@@ -156,36 +150,53 @@
                 android:textColor="#9AA0AE"
                 android:textSize="12sp" />
 
-            <LinearLayout
+            <SeekBar
+                android:id="@+id/seek"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:gravity="center_vertical"
+                android:max="100"
+                android:progress="0" />
+
+            <TextView
+                android:id="@+id/tv_pos"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFeatureSettings="tnum"
+                android:text="00:00 / 00:00"
+                android:textColor="#9AA0AE"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
                 android:orientation="horizontal">
 
                 <Button
                     android:id="@+id/btn_play"
-                    android:layout_width="wrap_content"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_marginRight="6dp"
+                    android:layout_weight="1"
                     android:enabled="false"
                     android:text="Play" />
 
-                <TextView
-                    android:id="@+id/tv_pos"
+                <Button
+                    android:id="@+id/btn_stop"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginLeft="12dp"
+                    android:layout_marginLeft="6dp"
                     android:layout_weight="1"
-                    android:fontFeatureSettings="tnum"
-                    android:text="00:00 / 00:00"
-                    android:textColor="#9AA0AE"
-                    android:textSize="13sp" />
+                    android:enabled="false"
+                    android:text="Stop" />
             </LinearLayout>
         </LinearLayout>
 
         <!-- render -->
 
         <LinearLayout
+            android:id="@+id/card_render"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
@@ -254,6 +265,63 @@
                 android:text="Head tracking uses the phone's rotation sensor. Turn the phone and the stage stays where it was."
                 android:textColor="#69727F"
                 android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- phone -->
+
+        <LinearLayout
+            android:id="@+id/card_phone"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/card_bg"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.14"
+                android:text="THIS PHONE"
+                android:textColor="#7BE3B6"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_route"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="&#8212;"
+                android:textColor="#F2F3F7"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/tv_buffer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="&#8212;"
+                android:textColor="#9AA0AE"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/tv_spatial"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="&#8212;"
+                android:textColor="#F2F3F7"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/tv_head"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="&#8212;"
+                android:textColor="#9AA0AE"
+                android:textSize="12sp" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

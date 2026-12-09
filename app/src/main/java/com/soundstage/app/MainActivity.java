@@ -1,14 +1,26 @@
 package com.soundstage.app;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
+import android.content.ServiceConnection;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.view.View;
 import android.widget.Button;
@@ -20,28 +32,38 @@ import android.widget.TextView;
 import java.util.Locale;
 
 /**
- * One screen: what the phone can do, a player for the files you open here, and
- * the controls of the renderer.
+ * One screen: the stage, a player for the files you open here, the renderer
+ * controls, and what the phone itself can do.
+ *
+ * <p>Playback lives in {@link PlaybackService}, so the sound keeps going when
+ * this screen goes away. The activity binds for control and reads the position
+ * back on a timer; it never holds the audio.
  *
  * <p>The honest boundary is written on the screen: Android does not let an app
  * process another app's audio, so Spotify and Apple Music cannot be routed
- * through this renderer. What it does process, it processes with a real head
- * model and a bypass that is the original samples.
+ * through this renderer.
  */
 public final class MainActivity extends Activity implements View.OnClickListener,
         CompoundButton.OnCheckedChangeListener, SeekBar.OnSeekBarChangeListener,
-        PcmPlayer.Listener, SensorEventListener {
+        SensorEventListener {
 
     private static final int REQ_OPEN = 41;
+    private static final int REQ_NOTIF = 42;
+    private static final String PREFS = "soundstage";
+    private static final long TICK_MS = 250L;
 
-    private final Binaural binaural = new Binaural();
-    private PcmPlayer player;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    private PlaybackService service;
+    private boolean bound;
+    private boolean dragging;
 
     private SensorManager sensors;
     private final float[] rotMatrix = new float[9];
     private final float[] angles = new float[3];
     private float yawRef = Float.NaN;
 
+    private StageView stage;
     private TextView tvNote;
     private TextView tvRoute;
     private TextView tvBuffer;
@@ -51,20 +73,66 @@ public final class MainActivity extends Activity implements View.OnClickListener
     private TextView tvPos;
     private TextView tvWidth;
     private TextView tvRoom;
+    private TextView chipNarrow;
+    private TextView chipNatural;
+    private TextView chipWide;
+    private Button btnOpen;
     private Button btnPlay;
+    private Button btnStop;
+    private SeekBar seek;
     private SeekBar sbWidth;
     private SeekBar sbRoom;
     private Switch swBypass;
 
-    private long durationMs;
-    private Uri lastUri;
-    private boolean ended;
+    private SharedPreferences prefs;
+    private int activePreset;          // 0 none, 1 narrow, 2 natural, 3 wide
+    private String shownName = "";
+
+    private final ServiceConnection connection = new ServiceConnection() {
+        @Override
+        public void onServiceConnected(ComponentName name, IBinder binder) {
+            if (!(binder instanceof PlaybackService.Local)) return;
+            service = ((PlaybackService.Local) binder).service();
+            bound = true;
+            applySavedToService();
+            if (service.hasFile()) {
+                String fileName = service.fileName();
+                if (fileName != null && !fileName.equals(shownName)) {
+                    shownName = fileName;
+                    tvFile.setText(fileName);
+                }
+                btnPlay.setEnabled(true);
+                btnStop.setEnabled(true);
+            }
+            handler.removeCallbacks(tick);
+            handler.post(tick);
+        }
+
+        @Override
+        public void onServiceDisconnected(ComponentName name) {
+            bound = false;
+            service = null;
+        }
+    };
+
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            syncFromService();
+            if (bound) handler.postDelayed(this, TICK_MS);
+        }
+    };
+
+    // ------------------------------------------------------------ setup
 
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         setContentView(R.layout.activity_main);
 
+        prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+
+        stage = (StageView) findViewById(R.id.stage);
         tvNote = (TextView) findViewById(R.id.tv_note);
         tvRoute = (TextView) findViewById(R.id.tv_route);
         tvBuffer = (TextView) findViewById(R.id.tv_buffer);
@@ -74,25 +142,45 @@ public final class MainActivity extends Activity implements View.OnClickListener
         tvPos = (TextView) findViewById(R.id.tv_pos);
         tvWidth = (TextView) findViewById(R.id.tv_width);
         tvRoom = (TextView) findViewById(R.id.tv_room);
+        chipNarrow = (TextView) findViewById(R.id.btn_narrow);
+        chipNatural = (TextView) findViewById(R.id.btn_natural);
+        chipWide = (TextView) findViewById(R.id.btn_wide);
+        btnOpen = (Button) findViewById(R.id.btn_open);
         btnPlay = (Button) findViewById(R.id.btn_play);
+        btnStop = (Button) findViewById(R.id.btn_stop);
+        seek = (SeekBar) findViewById(R.id.seek);
         sbWidth = (SeekBar) findViewById(R.id.sb_width);
         sbRoom = (SeekBar) findViewById(R.id.sb_room);
         swBypass = (Switch) findViewById(R.id.sw_bypass);
 
-        findViewById(R.id.btn_open).setOnClickListener(this);
+        sbWidth.setProgress(prefs.getInt("width", 45));
+        sbRoom.setProgress(prefs.getInt("room", 35));
+        swBypass.setChecked(prefs.getBoolean("bypass", true));
+
+        btnOpen.setOnClickListener(this);
         btnPlay.setOnClickListener(this);
+        btnStop.setOnClickListener(this);
+        chipNarrow.setOnClickListener(this);
+        chipNatural.setOnClickListener(this);
+        chipWide.setOnClickListener(this);
         swBypass.setOnCheckedChangeListener(this);
         sbWidth.setOnSeekBarChangeListener(this);
         sbRoom.setOnSeekBarChangeListener(this);
+        seek.setOnSeekBarChangeListener(this);
 
-        player = new PcmPlayer(getApplicationContext(), binaural);
-        player.setListener(this);
+        for (View v : new View[]{btnOpen, btnPlay, btnStop, chipNarrow, chipNatural, chipWide}) {
+            Motion.press(v);
+        }
 
-        binaural.setBypass(swBypass.isChecked());
-        binaural.setSpread(sbWidth.getProgress());
-        binaural.setRoom(sbRoom.getProgress() / 100f);
+        stage.setSpread(sbWidth.getProgress());
+        stage.setBypass(swBypass.isChecked());
+        stage.setYaw(0f);
         updateWidthLabel();
         updateRoomLabel();
+        paintChips(0);
+
+        btnPlay.setEnabled(false);
+        btnStop.setEnabled(false);
 
         Capabilities caps = Capabilities.read(this);
         tvRoute.setText(caps.route);
@@ -101,13 +189,62 @@ public final class MainActivity extends Activity implements View.OnClickListener
         tvHead.setText(caps.head);
 
         sensors = (SensorManager) getSystemService(SENSOR_SERVICE);
+
+        enter();
+    }
+
+    private void enter() {
+        View[] header = {findViewById(R.id.tv_kicker), findViewById(R.id.tv_title),
+                tvNote};
+        View[] cards = {findViewById(R.id.card_stage), findViewById(R.id.card_player),
+                findViewById(R.id.card_render), findViewById(R.id.card_phone)};
+
+        boolean animate = Motion.animationsEnabled(this);
+        for (int i = 0; i < header.length; i++) {
+            if (animate) Motion.riseIn(header[i], dp(10), 0.99f, 40L * i, 460L);
+            else Motion.settle(header[i]);
+        }
+        for (int i = 0; i < cards.length; i++) {
+            if (animate) Motion.riseIn(cards[i], dp(22), 0.975f, 110L + 70L * i, 560L);
+            else Motion.settle(cards[i]);
+        }
+        if (animate) {
+            stage.post(new Runnable() {
+                @Override
+                public void run() {
+                    stage.enter();
+                }
+            });
+        }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        bindService(new Intent(this, PlaybackService.class), connection, BIND_AUTO_CREATE);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        handler.removeCallbacks(tick);
+        if (bound) {
+            try {
+                unbindService(connection);
+            } catch (Throwable ignored) {
+                // already gone
+            }
+            bound = false;
+            service = null;
+        }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         yawRef = Float.NaN;
-        binaural.resetTracking();
+        if (bound && service != null) service.binaural().resetTracking();
+        stage.setYaw(0f);
         if (sensors != null) {
             Sensor rv = sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
             if (rv != null) {
@@ -119,18 +256,11 @@ public final class MainActivity extends Activity implements View.OnClickListener
     @Override
     protected void onPause() {
         super.onPause();
-        if (player != null) player.pause();
-        btnPlay.setText("Play");
+        // Playback belongs to the service: leaving the screen does not stop it.
         if (sensors != null) sensors.unregisterListener(this);
     }
 
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        if (player != null) player.stop();
-    }
-
-    // ------------------------------------------------------------ controls
+    // ------------------------------------------------------------ clicks
 
     @Override
     public void onClick(View v) {
@@ -142,17 +272,31 @@ public final class MainActivity extends Activity implements View.OnClickListener
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivityForResult(i, REQ_OPEN);
         } else if (id == R.id.btn_play) {
-            if (player.isPlaying()) {
-                player.pause();
-                btnPlay.setText("Play");
-            } else if (ended && lastUri != null) {
-                ended = false;
-                player.open(lastUri);
-                btnPlay.setText("Pause");
-            } else {
-                player.play();
-                btnPlay.setText("Pause");
+            if (!bound || service == null) return;
+            if (!service.hasFile()) {
+                onClick(btnOpen);
+                return;
             }
+            if (service.isPlaying()) service.pause();
+            else service.play();
+            Motion.pop(v, 0.94f, 320L);
+            syncFromService();
+        } else if (id == R.id.btn_stop) {
+            if (bound && service != null) service.stopPlayback();
+            tvFile.setText("No file open");
+            shownName = "";
+            seek.setProgress(0);
+            seek.setMax(100);
+            tvPos.setText("00:00 / 00:00");
+            btnPlay.setEnabled(false);
+            btnStop.setEnabled(false);
+            stage.setPlaying(false);
+        } else if (id == R.id.btn_narrow) {
+            applyPreset(1, 20, 12);
+        } else if (id == R.id.btn_natural) {
+            applyPreset(2, 45, 35);
+        } else if (id == R.id.btn_wide) {
+            applyPreset(3, 72, 55);
         }
     }
 
@@ -166,16 +310,31 @@ public final class MainActivity extends Activity implements View.OnClickListener
             getContentResolver().takePersistableUriPermission(uri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (Throwable ignored) {
-            // some providers do not offer a durable grant; the read grant still holds
+            // some providers do not offer a durable grant; the read grant holds
         }
 
-        lastUri = uri;
-        ended = false;
-        tvFile.setText(displayName(uri));
+        shownName = displayName(uri);
+        tvFile.setText(shownName);
         tvPos.setText("00:00 / 00:00");
+        seek.setProgress(0);
         btnPlay.setEnabled(true);
-        btnPlay.setText("Pause");
-        player.open(uri);
+        btnStop.setEnabled(true);
+        tvNote.setTextColor(0xFF9AA0AE);
+
+        askNotifications();
+
+        Intent i = new Intent(this, PlaybackService.class);
+        i.setAction(PlaybackService.ACTION_OPEN);
+        i.putExtra(PlaybackService.EXTRA_URI, uri.toString());
+        startService(i);
+    }
+
+    private void askNotifications() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED) return;
+        requestPermissions(
+                new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
     }
 
     private String displayName(Uri uri) {
@@ -196,71 +355,152 @@ public final class MainActivity extends Activity implements View.OnClickListener
         return path == null ? "Audio file" : path;
     }
 
-    @Override
-    public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-        binaural.setBypass(isChecked);
+    // ------------------------------------------------------------ renderer
+
+    private void applySavedToService() {
+        if (!bound || service == null) return;
+        Binaural b = service.binaural();
+        b.setBypass(swBypass.isChecked());
+        b.setSpread(sbWidth.getProgress());
+        b.setRoom(sbRoom.getProgress() / 100f);
     }
 
     @Override
-    public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-        if (seekBar == sbWidth) {
-            binaural.setSpread(progress);
+    public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+        prefs.edit().putBoolean("bypass", isChecked).apply();
+        stage.setBypass(isChecked);
+        if (bound && service != null) service.binaural().setBypass(isChecked);
+        Motion.pop(findViewById(R.id.sw_bypass), 0.985f, 280L);
+    }
+
+    @Override
+    public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+        if (bar == sbWidth) {
+            if (bound && service != null) service.binaural().setSpread(progress);
+            stage.setSpread(progress);
             updateWidthLabel();
-        } else if (seekBar == sbRoom) {
-            binaural.setRoom(progress / 100f);
+            if (fromUser) paintChips(0);
+            prefs.edit().putInt("width", progress).apply();
+        } else if (bar == sbRoom) {
+            if (bound && service != null) service.binaural().setRoom(progress / 100f);
             updateRoomLabel();
+            if (fromUser) paintChips(0);
+            prefs.edit().putInt("room", progress).apply();
+        } else if (bar == seek && fromUser) {
+            long dur = bound && service != null ? service.duration() : 0L;
+            tvPos.setText(format(progress * 1000L) + " / " + format(dur));
         }
     }
 
     @Override
-    public void onStartTrackingTouch(SeekBar seekBar) {
+    public void onStartTrackingTouch(SeekBar bar) {
+        if (bar == seek) dragging = true;
     }
 
     @Override
-    public void onStopTrackingTouch(SeekBar seekBar) {
+    public void onStopTrackingTouch(SeekBar bar) {
+        if (bar != seek) return;
+        dragging = false;
+        if (bound && service != null && service.hasFile()) {
+            service.seekTo(bar.getProgress() * 1000L);
+        }
+    }
+
+    private void applyPreset(int which, int width, int room) {
+        paintChips(which);
+        animateSlider(sbWidth, width);
+        animateSlider(sbRoom, room);
+    }
+
+    private void animateSlider(SeekBar bar, int target) {
+        int from = bar.getProgress();
+        if (from == target) return;
+        final ValueAnimator a = ValueAnimator.ofInt(from, target);
+        a.setDuration(360L);
+        a.setInterpolator(new Motion.Settle());
+        a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator anim) {
+                if (bar == seek) return;
+                bar.setProgress((Integer) anim.getAnimatedValue());
+            }
+        });
+        a.start();
+    }
+
+    private void paintChips(int which) {
+        activePreset = which;
+        chipNarrow.setBackground(chip(which == 1));
+        chipNatural.setBackground(chip(which == 2));
+        chipWide.setBackground(chip(which == 3));
+    }
+
+    private Drawable chip(boolean active) {
+        float d = getResources().getDisplayMetrics().density;
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(12f * d);
+        g.setColor(active ? 0xFF17342C : 0xFF1A2028);
+        g.setStroke(Math.max(1, Math.round(d)), active ? 0xFF7BE3B6 : 0xFF2A323D);
+        return g;
     }
 
     private void updateWidthLabel() {
-        tvWidth.setText("Stage width " + sbWidth.getProgress() + "\u00b0");
+        Motion.fadeSwap(tvWidth, "Stage width " + sbWidth.getProgress() + "\u00b0", 1f);
     }
 
     private void updateRoomLabel() {
-        tvRoom.setText("Room " + sbRoom.getProgress() + "%");
+        Motion.fadeSwap(tvRoom, "Room " + sbRoom.getProgress() + "%", 1f);
     }
 
-    // ------------------------------------------------------------ player events
-
-    @Override
-    public void onReady(long duration) {
-        durationMs = duration;
-        tvPos.setText("00:00 / " + format(durationMs));
-    }
-
-    @Override
-    public void onProgress(long position) {
-        tvPos.setText(format(position) + " / " + format(durationMs));
-    }
-
-    @Override
-    public void onError(String message) {
-        tvNote.setText(message);
+    private void showError(String message) {
         tvNote.setTextColor(0xFFF87171);
-        btnPlay.setText("Play");
+        Motion.fadeSwap(tvNote, message, 1f);
+        stage.setPlaying(false);
         btnPlay.setEnabled(false);
-        ended = true;
+        btnStop.setEnabled(true);
     }
 
-    @Override
-    public void onEnded() {
-        ended = true;
-        btnPlay.setText("Play");
-        tvPos.setText("00:00 / " + format(durationMs));
+    // ------------------------------------------------------------ state
+
+    private void syncFromService() {
+        if (!bound || service == null) return;
+
+        boolean playing = service.isPlaying();
+        boolean hasFile = service.hasFile();
+        long dur = service.duration();
+        long pos = service.position();
+
+        if (hasFile != btnPlay.isEnabled()) {
+            btnPlay.setEnabled(hasFile);
+            btnStop.setEnabled(hasFile);
+        }
+        if (hasFile && !btnStop.isEnabled()) btnStop.setEnabled(true);
+
+        Motion.fadeSwap(btnPlay, playing ? "Pause" : "Play", 1f);
+        stage.setPlaying(playing);
+
+        if (dur > 0L) {
+            int secs = (int) (dur / 1000L);
+            if (seek.getMax() != secs) seek.setMax(secs);
+        }
+        if (!dragging) {
+            int at = (int) (pos / 1000L);
+            if (seek.getProgress() != at) seek.setProgress(at);
+            Motion.fadeSwap(tvPos, format(pos) + " / " + format(dur), 1f);
+        }
+
+        String err = service.error();
+        if (err != null) showError(err);
     }
 
     private static String format(long ms) {
         if (ms <= 0L) return "00:00";
         long s = ms / 1000L;
         return String.format(Locale.US, "%02d:%02d", s / 60L, s % 60L);
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
     // ------------------------------------------------------------ head tracking
@@ -280,7 +520,8 @@ public final class MainActivity extends Activity implements View.OnClickListener
             float delta = azimuth - yawRef;
             if (delta > 180f) delta -= 360f;
             if (delta < -180f) delta += 360f;
-            binaural.setYaw(delta);
+            stage.setYaw(delta);
+            if (bound && service != null) service.binaural().setYaw(delta);
         } catch (Throwable ignored) {
             // a bad sensor frame is not worth a crash
         }

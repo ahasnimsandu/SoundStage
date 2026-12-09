@@ -30,9 +30,22 @@ spatializer is available, so you can tell the two apart.
   phone and the stage stays where it was.
 - **Bypass** — copies the decoder output to the output track untouched. That is
   the original samples, so the unprocessed sound is always one switch away.
+- **Stage view** — a live drawing of what the renderer is doing: the head, the
+  two sources on their arc, and the stage rotation. Bypass pulls the sources
+  onto the centre line, because that is what bypass means.
+- **Background playback** — the renderer runs in a media foreground service, so
+  the sound continues with the screen off or the app closed. The notification
+  has play, pause and stop; headset buttons work through the media session.
+- **Seek, presets and saved settings** — drag the time bar to move inside the
+  file. Narrow, Natural and Wide set stage width and room together. Width, room
+  and bypass are remembered.
+- **Motion** — the cards rise in with a spring, controls dip under the finger,
+  the preset values settle, and the stage eases into every change.
 
-No network access. No permissions at all: files come in through the system
-picker, and the gyroscope needs none.
+No network access. Three permissions, all for playback: `FOREGROUND_SERVICE`
+and `FOREGROUND_SERVICE_MEDIA_PLAYBACK` to play with the screen off, and
+`POST_NOTIFICATIONS` to show the controls. Files come in through the system
+picker; the gyroscope needs no permission.
 
 ## Build
 
@@ -76,10 +89,14 @@ Or sideload the APK from the releases page. Android 8.0 or newer.
 
 ```
 app/src/main/java/com/soundstage/app/
-  MainActivity.java  screen, file picker, transport, render controls, head tracking
+  MainActivity.java  screen, file picker, transport, seek, presets, head tracking
+  PlaybackService.java  media foreground service, media session, notification
   PcmPlayer.java     MediaExtractor + MediaCodec decode, AudioTrack output
   Binaural.java      level, delay, head shadow, early reflections, bypass
   Capabilities.java  output route, mix format, Spatializer readout (reflection)
+  StageView.java     the drawn stage: sources, arc, head, bypass line
+  Motion.java        spring entrance, press feedback, value swaps
+  Spring.java        the damped spring both of them step
 ```
 
 ## Limits
@@ -90,4 +107,7 @@ app/src/main/java/com/soundstage/app/
   not for a hall.
 - Bluetooth adds its own latency; head tracking follows the phone, not your ears,
   so a phone on a table tracks nothing.
-- There is no gapless playback and no seek bar yet.
+- There is no gapless playback.
+- A seek restarts the decoder at the nearest key frame, so it can land a short
+  way before the time you picked.
+- Background playback stops if the system kills the app under memory pressure.

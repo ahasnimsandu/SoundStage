@@ -48,6 +48,7 @@ final class PcmPlayer {
     private volatile boolean running;
     private volatile boolean paused;
     private volatile AudioTrack track;
+    private volatile long positionMs;
 
     PcmPlayer(Context ctx, Binaural binaural) {
         this.ctx = ctx;
@@ -62,14 +63,25 @@ final class PcmPlayer {
         return running && !paused;
     }
 
+    /** Current playback position, in milliseconds. */
+    long positionMs() {
+        return positionMs;
+    }
+
     void open(final Uri uri) {
+        open(uri, 0L);
+    }
+
+    /** Start again at {@code startMs}; a seek is a short stop and restart. */
+    void open(final Uri uri, final long startMs) {
         stop();
+        positionMs = startMs < 0L ? 0L : startMs;
         running = true;
         paused = false;
         thread = new Thread(new Runnable() {
             @Override
             public void run() {
-                decode(uri);
+                decode(uri, startMs);
             }
         }, "soundstage-decode");
         thread.start();
@@ -138,7 +150,7 @@ final class PcmPlayer {
 
     // ------------------------------------------------------------ decode
 
-    private void decode(Uri uri) {
+    private void decode(Uri uri, long startMs) {
         MediaExtractor extractor = null;
         MediaCodec decoder = null;
         AudioTrack out = null;
@@ -162,6 +174,13 @@ final class PcmPlayer {
                 return;
             }
             extractor.selectTrack(trackIndex);
+            if (startMs > 0L) {
+                try {
+                    extractor.seekTo(startMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
+                } catch (Throwable ignored) {
+                    // start from the beginning if the file cannot seek
+                }
+            }
 
             final long durationMs = format.containsKey(MediaFormat.KEY_DURATION)
                     ? format.getLong(MediaFormat.KEY_DURATION) / 1000L : 0L;
@@ -254,6 +273,7 @@ final class PcmPlayer {
                                 }
                             }
                             long pos = info.presentationTimeUs / 1000L;
+                            positionMs = pos;
                             if (pos - lastPosted >= 250L) {
                                 lastPosted = pos;
                                 final long p = pos;
