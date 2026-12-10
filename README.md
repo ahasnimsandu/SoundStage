@@ -39,6 +39,14 @@ spatializer is available, so you can tell the two apart.
 - **Seek, presets and saved settings** — drag the time bar to move inside the
   file. Narrow, Natural and Wide set stage width and room together. Width, room
   and bypass are remembered.
+- **Storage** — the same monochrome rule as SignalWalk: black, white and grey.
+- **Live capture (Android 10 and newer)** — press *Capture app audio*, allow
+  screen/audio capture, and the phone's own playback goes through the renderer.
+  This is the only supported way to reach another app: Spotify, Apple Music or a
+  video can be rendered while they play. There is a delay of a few tens of
+  milliseconds, so headphones are the honest way to listen. An app that sets
+  `allowAudioPlaybackCapture` to false reads as silence; that call belongs to
+  the other app and cannot be overridden.
 - **Motion** — the cards rise in with a spring, controls dip under the finger,
   the preset values settle, and the stage eases into every change.
 

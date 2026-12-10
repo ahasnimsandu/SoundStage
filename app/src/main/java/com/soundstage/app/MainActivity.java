@@ -49,6 +49,8 @@ public final class MainActivity extends Activity implements View.OnClickListener
 
     private static final int REQ_OPEN = 41;
     private static final int REQ_NOTIF = 42;
+    private static final int REQ_CAPTURE = 43;
+    private static final int REQ_MIC = 44;
     private static final String PREFS = "soundstage";
     private static final long TICK_MS = 250L;
 
@@ -79,6 +81,7 @@ public final class MainActivity extends Activity implements View.OnClickListener
     private Button btnOpen;
     private Button btnPlay;
     private Button btnStop;
+    private Button btnLive;
     private SeekBar seek;
     private SeekBar sbWidth;
     private SeekBar sbRoom;
@@ -148,6 +151,7 @@ public final class MainActivity extends Activity implements View.OnClickListener
         btnOpen = (Button) findViewById(R.id.btn_open);
         btnPlay = (Button) findViewById(R.id.btn_play);
         btnStop = (Button) findViewById(R.id.btn_stop);
+        btnLive = (Button) findViewById(R.id.btn_live);
         seek = (SeekBar) findViewById(R.id.seek);
         sbWidth = (SeekBar) findViewById(R.id.sb_width);
         sbRoom = (SeekBar) findViewById(R.id.sb_room);
@@ -160,6 +164,7 @@ public final class MainActivity extends Activity implements View.OnClickListener
         btnOpen.setOnClickListener(this);
         btnPlay.setOnClickListener(this);
         btnStop.setOnClickListener(this);
+        btnLive.setOnClickListener(this);
         chipNarrow.setOnClickListener(this);
         chipNatural.setOnClickListener(this);
         chipWide.setOnClickListener(this);
@@ -168,7 +173,8 @@ public final class MainActivity extends Activity implements View.OnClickListener
         sbRoom.setOnSeekBarChangeListener(this);
         seek.setOnSeekBarChangeListener(this);
 
-        for (View v : new View[]{btnOpen, btnPlay, btnStop, chipNarrow, chipNatural, chipWide}) {
+        for (View v : new View[]{btnOpen, btnPlay, btnStop, btnLive,
+                chipNarrow, chipNatural, chipWide}) {
             Motion.press(v);
         }
 
@@ -277,20 +283,25 @@ public final class MainActivity extends Activity implements View.OnClickListener
                 onClick(btnOpen);
                 return;
             }
+            if (service.isLive()) {
+                service.stopPlayback();
+                clearPlayerCard();
+                return;
+            }
             if (service.isPlaying()) service.pause();
             else service.play();
             Motion.pop(v, 0.94f, 320L);
             syncFromService();
+        } else if (id == R.id.btn_live) {
+            if (bound && service != null && service.isLive()) {
+                service.stopPlayback();
+                clearPlayerCard();
+            } else {
+                startLiveCapture();
+            }
         } else if (id == R.id.btn_stop) {
             if (bound && service != null) service.stopPlayback();
-            tvFile.setText("No file open");
-            shownName = "";
-            seek.setProgress(0);
-            seek.setMax(100);
-            tvPos.setText("00:00 / 00:00");
-            btnPlay.setEnabled(false);
-            btnStop.setEnabled(false);
-            stage.setPlaying(false);
+            clearPlayerCard();
         } else if (id == R.id.btn_narrow) {
             applyPreset(1, 20, 12);
         } else if (id == R.id.btn_natural) {
@@ -300,8 +311,85 @@ public final class MainActivity extends Activity implements View.OnClickListener
         }
     }
 
+    private void clearPlayerCard() {
+        tvFile.setText("No file open");
+        shownName = "";
+        seek.setProgress(0);
+        seek.setMax(100);
+        tvPos.setText("00:00 / 00:00");
+        btnPlay.setEnabled(false);
+        btnStop.setEnabled(false);
+        Motion.fadeSwap(btnPlay, "Play", 1f);
+        stage.setPlaying(false);
+    }
+
+    /**
+     * Live capture: Android hands the app a screen/audio capture grant, and the
+     * service turns it into an audio source. Nothing is read from the mic, but
+     * AudioRecord needs the microphone permission to exist at all.
+     */
+    private void startLiveCapture() {
+        if (Build.VERSION.SDK_INT < 29) {
+            showNote("Live capture needs Android 10 or newer.");
+            return;
+        }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(
+                    new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+            return;
+        }
+        android.media.projection.MediaProjectionManager mgr =
+                (android.media.projection.MediaProjectionManager)
+                        getSystemService(MEDIA_PROJECTION_SERVICE);
+        if (mgr == null) {
+            showNote("This phone has no capture service.");
+            return;
+        }
+        startActivityForResult(mgr.createScreenCaptureIntent(), REQ_CAPTURE);
+    }
+
+    private void showNote(String message) {
+        tvNote.setTextColor(0xFF9AA0AE);
+        Motion.fadeSwap(tvNote, message, 1f);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] perms, int[] grants) {
+        if (request != REQ_MIC) return;
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED) {
+            startLiveCapture();
+        } else {
+            showNote("Capture needs the microphone permission, even though nothing is recorded from the mic.");
+        }
+    }
+
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
+        if (request == REQ_CAPTURE) {
+            if (result != RESULT_OK || data == null) {
+                showNote("Capture was not allowed.");
+                return;
+            }
+            shownName = "Live capture \u00b7 app audio";
+            tvFile.setText(shownName);
+            seek.setMax(100);
+            seek.setProgress(0);
+            seek.setEnabled(false);
+            tvPos.setText("live");
+            btnStop.setEnabled(true);
+            tvNote.setTextColor(0xFF9AA0AE);
+
+            askNotifications();
+
+            Intent i = new Intent(this, PlaybackService.class);
+            i.setAction(PlaybackService.ACTION_LIVE);
+            i.putExtra(PlaybackService.EXTRA_RESULT_CODE, result);
+            i.putExtra(PlaybackService.EXTRA_DATA, data);
+            startService(i);
+            return;
+        }
         if (request != REQ_OPEN) return;
         if (result != RESULT_OK || data == null || data.getData() == null) return;
 
@@ -315,6 +403,7 @@ public final class MainActivity extends Activity implements View.OnClickListener
 
         shownName = displayName(uri);
         tvFile.setText(shownName);
+        seek.setEnabled(true);
         tvPos.setText("00:00 / 00:00");
         seek.setProgress(0);
         btnPlay.setEnabled(true);
@@ -439,8 +528,8 @@ public final class MainActivity extends Activity implements View.OnClickListener
         float d = getResources().getDisplayMetrics().density;
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(12f * d);
-        g.setColor(active ? 0xFF17342C : 0xFF1A2028);
-        g.setStroke(Math.max(1, Math.round(d)), active ? 0xFF7BE3B6 : 0xFF2A323D);
+        g.setColor(active ? 0xFF2A2A2E : 0xFF1A1A1E);
+        g.setStroke(Math.max(1, Math.round(d)), active ? 0xFFF6F6F7 : 0xFF2C2C31);
         return g;
     }
 
@@ -476,7 +565,19 @@ public final class MainActivity extends Activity implements View.OnClickListener
         }
         if (hasFile && !btnStop.isEnabled()) btnStop.setEnabled(true);
 
-        Motion.fadeSwap(btnPlay, playing ? "Pause" : "Play", 1f);
+        boolean live = service.isLive();
+        if (live) {
+            if (!"Live capture \u00b7 app audio".equals(shownName)) {
+                shownName = "Live capture \u00b7 app audio";
+                tvFile.setText(shownName);
+            }
+            Motion.fadeSwap(btnPlay, "Stop", 1f);
+            btnPlay.setEnabled(true);
+            btnStop.setEnabled(true);
+            seek.setEnabled(false);
+        } else {
+            Motion.fadeSwap(btnPlay, playing ? "Pause" : "Play", 1f);
+        }
         stage.setPlaying(playing);
 
         if (dur > 0L) {

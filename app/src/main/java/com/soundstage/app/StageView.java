@@ -20,7 +20,7 @@ import android.view.View;
  */
 public final class StageView extends View {
 
-    private static final int ACCENT = 0xFF7BE3B6;
+    private static final int ACCENT = 0xFFF6F6F7;
     private static final int INK = 0xFFF2F3F7;
     private static final int DIM = 0xFF69727F;
     private static final int HAIR = 0xFF232A33;

@@ -4,16 +4,18 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#0B0D10"
-    android:fillViewport="true">
+    android:clipToPadding="false"
+    android:fillViewport="true"
+    android:fitsSystemWindows="true">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingLeft="20dp"
-        android:paddingTop="22dp"
+        android:paddingTop="10dp"
         android:paddingRight="20dp"
-        android:paddingBottom="30dp">
+        android:paddingBottom="46dp">
 
         <TextView
             android:id="@+id/tv_kicker"
@@ -135,9 +137,37 @@
             <Button
                 android:id="@+id/btn_open"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_height="52dp"
                 android:layout_marginTop="10dp"
-                android:text="Open an audio file" />
+                android:background="@drawable/btn_primary"
+                android:fontFamily="sans-serif-medium"
+                android:stateListAnimator="@null"
+                android:text="Open an audio file"
+                android:textAllCaps="false"
+                android:textColor="@color/btn_text_dark"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/btn_live"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/btn_ghost"
+                android:fontFamily="sans-serif-medium"
+                android:stateListAnimator="@null"
+                android:text="Capture app audio"
+                android:textAllCaps="false"
+                android:textColor="@color/btn_text_light"
+                android:textSize="13sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:lineSpacingExtra="2dp"
+                android:text="Android 10 and newer. Spotify and other apps can refuse. The sound comes back with a short delay, so use headphones. The microphone is never used."
+                android:textColor="#69727F"
+                android:textSize="11sp" />
 
             <TextView
                 android:id="@+id/tv_file"
@@ -176,20 +206,32 @@
                 <Button
                     android:id="@+id/btn_play"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="52dp"
                     android:layout_marginRight="6dp"
                     android:layout_weight="1"
+                    android:background="@drawable/btn_ghost"
                     android:enabled="false"
-                    android:text="Play" />
+                    android:fontFamily="sans-serif-medium"
+                    android:stateListAnimator="@null"
+                    android:text="Play"
+                    android:textAllCaps="false"
+                    android:textColor="@color/btn_text_light"
+                    android:textSize="14sp" />
 
                 <Button
                     android:id="@+id/btn_stop"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="52dp"
                     android:layout_marginLeft="6dp"
                     android:layout_weight="1"
+                    android:background="@drawable/btn_ghost"
                     android:enabled="false"
-                    android:text="Stop" />
+                    android:fontFamily="sans-serif-medium"
+                    android:stateListAnimator="@null"
+                    android:text="Stop"
+                    android:textAllCaps="false"
+                    android:textColor="@color/btn_text_light"
+                    android:textSize="14sp" />
             </LinearLayout>
         </LinearLayout>
 

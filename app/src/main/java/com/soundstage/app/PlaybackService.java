@@ -32,7 +32,10 @@ public final class PlaybackService extends Service implements PcmPlayer.Listener
     static final String ACTION_OPEN = "com.soundstage.app.action.OPEN";
     static final String ACTION_TOGGLE = "com.soundstage.app.action.TOGGLE";
     static final String ACTION_STOP = "com.soundstage.app.action.STOP";
+    static final String ACTION_LIVE = "com.soundstage.app.action.LIVE";
     static final String EXTRA_URI = "uri";
+    static final String EXTRA_RESULT_CODE = "resultCode";
+    static final String EXTRA_DATA = "data";
 
     private static final String CHANNEL = "playback";
     private static final int NOTIF_ID = 7;
@@ -41,6 +44,7 @@ public final class PlaybackService extends Service implements PcmPlayer.Listener
     private final Binaural binaural = new Binaural();
 
     private PcmPlayer player;
+    private LiveCapture live;
     private MediaSession session;
     private Uri current;
     private volatile long durationMs;
@@ -98,10 +102,15 @@ public final class PlaybackService extends Service implements PcmPlayer.Listener
                 String s = intent.getStringExtra(EXTRA_URI);
                 if (s != null) open(Uri.parse(s));
             } else if (ACTION_TOGGLE.equals(action)) {
-                if (player != null && player.isPlaying()) pause();
+                if (isLive()) stopPlayback();
+                else if (player != null && player.isPlaying()) pause();
                 else play();
             } else if (ACTION_STOP.equals(action)) {
                 stopPlayback();
+            } else if (ACTION_LIVE.equals(action)) {
+                int code = intent.getIntExtra(EXTRA_RESULT_CODE, 0);
+                Intent data = intent.getParcelableExtra(EXTRA_DATA);
+                startLive(code, data);
             }
         }
         return START_NOT_STICKY;
@@ -114,6 +123,7 @@ public final class PlaybackService extends Service implements PcmPlayer.Listener
 
     @Override
     public void onDestroy() {
+        endLive();
         if (player != null) player.stop();
         if (session != null) {
             session.setActive(false);
@@ -153,6 +163,10 @@ public final class PlaybackService extends Service implements PcmPlayer.Listener
     }
 
     void pause() {
+        if (isLive()) {
+            stopPlayback();
+            return;
+        }
         if (player == null) return;
         player.pause();
         updateSession(PlaybackState.STATE_PAUSED);
@@ -170,6 +184,7 @@ public final class PlaybackService extends Service implements PcmPlayer.Listener
     }
 
     void stopPlayback() {
+        endLive();
         if (player != null) player.stop();
         current = null;
         durationMs = 0L;
@@ -179,11 +194,57 @@ public final class PlaybackService extends Service implements PcmPlayer.Listener
         stopSelf();
     }
 
+    // ------------------------------------------------------------ live capture
+
+    /**
+     * Renders the phone's own playback instead of a file. This is how another
+     * app's sound reaches the renderer: the user grants screen/audio capture,
+     * and the projection becomes the audio source.
+     */
+    void startLive(int resultCode, Intent data) {
+        if (data == null) return;
+        if (player != null) player.stop();
+        endLive();
+        current = null;
+        durationMs = 0L;
+        lastError = null;
+        ended = false;
+
+        ensureForeground("Live capture",
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+
+        LiveCapture capture = new LiveCapture(this, binaural);
+        live = capture;
+        boolean ok = capture.start(resultCode, data, new LiveCapture.Listener() {
+            @Override
+            public void onLiveError(String message) {
+                lastError = message;
+                live = null;
+                updateSession(PlaybackState.STATE_ERROR);
+                refreshNotification();
+            }
+        });
+        if (!ok) live = null;
+        updateSession(ok ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_ERROR);
+        refreshNotification();
+    }
+
+    private void endLive() {
+        LiveCapture c = live;
+        live = null;
+        if (c != null) c.stop();
+    }
+
+    boolean isLive() {
+        return live != null && live.isRunning();
+    }
+
     boolean hasFile() {
         return current != null;
     }
 
     boolean isPlaying() {
+        if (isLive()) return true;
         return player != null && player.isPlaying();
     }
 
@@ -237,6 +298,11 @@ public final class PlaybackService extends Service implements PcmPlayer.Listener
         return current == null ? null : current.getLastPathSegment();
     }
 
+    /** Tag title, when the file carries one; used for the card and the session. */
+    String liveLabel() {
+        return isLive() ? "Live capture \u00b7 app audio" : null;
+    }
+
     // ------------------------------------------------------------ session
 
     private void updateSession(int state) {
@@ -276,11 +342,14 @@ public final class PlaybackService extends Service implements PcmPlayer.Listener
     }
 
     private void ensureForeground(String text) {
+        ensureForeground(text, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+    }
+
+    private void ensureForeground(String text, int type) {
         Notification n = buildNotification(text);
         try {
             if (Build.VERSION.SDK_INT >= 29) {
-                startForeground(NOTIF_ID, n,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+                startForeground(NOTIF_ID, n, type);
             } else {
                 startForeground(NOTIF_ID, n);
             }
@@ -342,6 +411,10 @@ public final class PlaybackService extends Service implements PcmPlayer.Listener
             b.setStyle(new Notification.MediaStyle()
                     .setMediaSession(session.getSessionToken())
                     .setShowActionsInCompactView(0, 1));
+        }
+        if (isLive()) {
+            b.setContentText("Rendering the phone's own playback");
+            b.setOngoing(true);
         }
         return b.build();
     }
